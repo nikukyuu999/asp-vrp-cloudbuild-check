@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ドットクエスト ヒーローズ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: 'DotGothic16', monospace; user-select: none; }
+  #game { position: fixed; inset: 0; }
+  canvas { display: block; image-rendering: pixelated; }
+
+  /* tilt-shift blur bands */
+  .blur-band { position: fixed; left: 0; right: 0; pointer-events: none; z-index: 5; }
+  .blur-top { top: 0; height: 22%; backdrop-filter: blur(3px);
+    -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+    mask-image: linear-gradient(to bottom, black, transparent); }
+  .blur-bottom { bottom: 0; height: 18%; backdrop-filter: blur(2.5px);
+    -webkit-mask-image: linear-gradient(to top, black, transparent);
+    mask-image: linear-gradient(to top, black, transparent); }
+
+  #hud { position: fixed; top: 16px; left: 20px; z-index: 10; color: #fff;
+    text-shadow: 2px 2px 0 #000; font-size: 26px; letter-spacing: 2px; }
+  #hearts { color: #ff3b5c; }
+  #hearts .empty { color: rgba(0,0,0,0.45); -webkit-text-stroke: 1px #fff; }
+  #stats { position: fixed; top: 16px; right: 20px; z-index: 10; color: #fff;
+    text-shadow: 2px 2px 0 #000; font-size: 18px; text-align: right; line-height: 1.7; }
+  #hint { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 10;
+    color: #ffe97a; text-shadow: 2px 2px 0 #000; font-size: 16px; }
+
+  #msgbox { position: fixed; left: 50%; bottom: 38px; transform: translateX(-50%);
+    width: min(680px, 92vw); background: rgba(8, 8, 24, 0.88); border: 3px solid #fff;
+    border-radius: 6px; box-shadow: 0 0 0 3px #1a1a3a, 4px 6px 0 rgba(0,0,0,0.4);
+    color: #fff; font-size: 19px; line-height: 1.9; padding: 18px 24px 22px;
+    z-index: 20; display: none; }
+  #msgbox .next { position: absolute; right: 16px; bottom: 8px; color: #ffe97a;
+    font-size: 14px; animation: blink 0.9s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .overlay { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; color: #fff; }
+  #title { background: linear-gradient(180deg, #1a2a6c 0%, #2a4ba0 60%, #3a6fd8 100%); }
+  #title h1 { font-size: clamp(34px, 7vw, 64px); letter-spacing: 4px; margin-bottom: 8px;
+    color: #ffe97a; text-shadow: 4px 4px 0 #b03030, 8px 8px 0 rgba(0,0,0,0.35); }
+  #title h2 { font-size: clamp(16px, 2.5vw, 24px); color: #cfe0ff; margin-bottom: 48px;
+    text-shadow: 2px 2px 0 #000; }
+  #title .press { font-size: 20px; color: #fff; animation: blink 1.1s steps(2) infinite; }
+  #title .controls { margin-top: 56px; font-size: 14px; color: #aac4f0; line-height: 2; }
+  #gameover, #clear { background: rgba(0, 0, 0, 0.72); display: none; }
+  #gameover h1 { font-size: 52px; color: #ff3b5c; text-shadow: 4px 4px 0 #000; margin-bottom: 30px; }
+  #clear h1 { font-size: 48px; color: #ffe97a; text-shadow: 4px 4px 0 #b03030; margin-bottom: 18px; }
+  #clear p { font-size: 20px; margin-bottom: 30px; }
+  .overlay button { font-family: 'DotGothic16', monospace; font-size: 20px; color: #fff;
+    background: #2a4ba0; border: 3px solid #fff; border-radius: 4px; padding: 12px 36px;
+    cursor: pointer; box-shadow: 3px 4px 0 rgba(0,0,0,0.5); }
+  .overlay button:hover { background: #3a6fd8; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div class="blur-band blur-top"></div>
+<div class="blur-band blur-bottom"></div>
+
+<div id="hud"><span id="hearts"></span></div>
+<div id="stats">
+  <div id="quest"></div>
+  <div id="coins"></div>
+</div>
+<div id="hint"></div>
+
+<div id="msgbox"><span id="msgtext"></span><span class="next">▼ E / SPACE</span></div>
+
+<div id="title" class="overlay">
+  <h1>ドットクエスト<br>ヒーローズ</h1>
+  <h2>- DOT QUEST HEROES -</h2>
+  <div class="press">PRESS ANY KEY TO START</div>
+  <div class="controls">
+    いどう: WASD / やじるしキー<br>
+    こうげき: SPACE / J &nbsp;&nbsp; はなす: E
+  </div>
+</div>
+<div id="gameover" class="overlay">
+  <h1>ゲームオーバー</h1>
+  <button onclick="location.reload()">もういちど</button>
+</div>
+<div id="clear" class="overlay">
+  <h1>★ クエストクリア! ★</h1>
+  <p>ゆうしゃよ、よくぞ まものを たいじした!</p>
+  <button id="continueBtn">ぼうけんを つづける</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------- constants
+const VOX = 0.1;            // voxel size for extruded sprites
+const MAP_W = 64, MAP_H = 64;
+const QUEST_GOAL = 10;
+const HERO_MAX_HP = 6;
+
+// tile types
+const T_GRASS = 0, T_WATER = 1, T_SOLID = 2, T_BRIDGE = 3, T_PATH = 4, T_SAND = 5;
+const WALKABLE = new Set([T_GRASS, T_BRIDGE, T_PATH, T_SAND]);
+
+// ---------------------------------------------------------------- sprites
+const PAL = {
+  B: '#3a6fd8', D: '#24449c', S: '#f2c08c', K: '#1a1a1a', W: '#e8e8f0',
+  Y: '#f2c038', O: '#c08820', G: '#4fc94f', E: '#2e8f2e', R: '#e05050',
+  P: '#7a4fbf', H: '#7a4a28', M: '#9aa0aa',
+};
+
+const SPR_HERO = [
+  '....BBBB....',
+  '...BBBBBB...',
+  '..BBBBBBBB..',
+  '..BBBBBBBB..',
+  '..BSSSSSSB..',
+  '..BSKSSKSB..',
+  '..BSSSSSSB..',
+  '...DDDDDD...',
+  '..BBBBBBBB..',
+  '.BBBBBBBBBB.',
+  '.SBBBBBBBBS.',
+  '...BB..BB...',
+  '...DD..DD...',
+];
+
+const SPR_SAGE = [
+  '...WWWW...',
+  '..WWWWWW..',
+  '..WSSSSW..',
+  '..WSKSKW..',
+  '..WWSSWW..',
+  '..WWWWWW..',
+  '..PPPPPP..',
+  '.PPPPPPPP.',
+  '.PPPPPPPP.',
+  '..PPPPPP..',
+  '..PP..PP..',
+];
+
+const SPR_SLIME = [
+  '..GGGG..',
+  '.GGGGGG.',
+  'GGGGGGGG',
+  'GGKGGKGG',
+  'GGGGGGGG',
+  '.EGGGGE.',
+];
+
+const SPR_HEART = [
+  '.RR.RR.',
+  'RRRRRRR',
+  'RRRRRRR',
+  '.RRRRR.',
+  '..RRR..',
+  '...R...',
+];
+
+const SPR_COIN = [
+  '.YYYY.',
+  'YYYYYY',
+  'YYOOYY',
+  'YYOOYY',
+  'YYYYYY',
+  '.YYYY.',
+];
+
+const SPR_SWORD = [
+  '...W...',
+  '..WWW..',
+  '..WWW..',
+  '..WWW..',
+  '..WWW..',
+  '..WWW..',
+  '.YYYYY.',
+  '...H...',
+  '...H...',
+];
+
+// Build an extruded-pixel-art voxel sprite (the "3D dot" look).
+// Returns a Group whose origin is at the bottom-center of the sprite.
+function buildSprite(rows, { vox = VOX, depth = 2, palette = PAL, recolor = null } = {}) {
+  const cells = [];
+  const h = rows.length;
+  const w = Math.max(...rows.map(r => r.length));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      const ch = rows[y][x];
+      if (ch === '.' || ch === ' ') continue;
+      let col = palette[ch];
+      if (recolor && recolor[ch]) col = recolor[ch];
+      for (let z = 0; z < depth; z++) {
+        cells.push({
+          x: (x - w / 2 + 0.5) * vox,
+          y: (h - 1 - y + 0.5) * vox,
+          z: (z - depth / 2 + 0.5) * vox,
+          col,
+        });
+      }
+    }
+  }
+  const geo = new THREE.BoxGeometry(vox, vox, vox);
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
+  const m = new THREE.Matrix4();
+  const c = new THREE.Color();
+  cells.forEach((p, i) => {
+    m.setPosition(p.x, p.y, p.z);
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, c.set(p.col));
+  });
+  mesh.castShadow = true;
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.userData.mesh = mesh;
+  return group;
+}
+
+// ---------------------------------------------------------------- renderer / scene
+const scene = new THREE.Scene();
+const SKY = new THREE.Color('#8fc4e8');
+scene.background = SKY;
+scene.fog = new THREE.Fog(SKY, 20, 58);
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * 0.8);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.getElementById('game').appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x4a8f3a, 0.95);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2d8, 1.25);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
+sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
+sun.shadow.camera.far = 80;
+sun.shadow.bias = -0.0015;
+scene.add(sun, sun.target);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------------------------------------------------------- world map
+function makeRng(seed) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+const rng = makeRng(20260611);
+
+const grid = [];
+const riverZ = x => 26 + Math.round(Math.sin(x * 0.18) * 2.5);
+for (let z = 0; z < MAP_H; z++) {
+  grid.push(new Array(MAP_W).fill(T_GRASS));
+}
+for (let x = 0; x < MAP_W; x++) {
+  const rz = riverZ(x);
+  for (let z = 0; z < MAP_H; z++) {
+    const d = Math.abs(z - rz);
+    if (d <= 1) grid[z][x] = T_WATER;
+    else if (d === 2 && grid[z][x] === T_GRASS) grid[z][x] = T_SAND;
+  }
+}
+// stone path from castle gate to the south, bridging the river
+for (let z = 11; z < 52; z++) {
+  for (const x of [31, 32]) {
+    grid[z][x] = grid[z][x] === T_WATER ? T_BRIDGE : T_PATH;
+  }
+}
+// map border is solid
+for (let x = 0; x < MAP_W; x++) { grid[0][x] = T_SOLID; grid[MAP_H - 1][x] = T_SOLID; }
+for (let z = 0; z < MAP_H; z++) { grid[z][0] = T_SOLID; grid[z][MAP_W - 1] = T_SOLID; }
+
+const HERO_SPAWN = { x: 31.5, z: 42 };
+
+function tileAt(x, z) {
+  const tx = Math.round(x), tz = Math.round(z);
+  if (tx < 0 || tz < 0 || tx >= MAP_W || tz >= MAP_H) return T_SOLID;
+  return grid[tz][tx];
+}
+function canWalk(x, z, r) {
+  for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
+    if (!WALKABLE.has(tileAt(x + dx, z + dz))) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- terrain meshes
+const tileGeo = new THREE.BoxGeometry(1, 0.5, 1);
+const tileMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const tiles = new THREE.InstancedMesh(tileGeo, tileMat, MAP_W * MAP_H);
+tiles.receiveShadow = true;
+{
+  const m = new THREE.Matrix4();
+  const c = new THREE.Color();
+  const colGrassA = new THREE.Color('#5cc23e'), colGrassB = new THREE.Color('#4fb136');
+  const colWater = new THREE.Color('#3a7bd5'), colSand = new THREE.Color('#e3cd8a');
+  const colPath = new THREE.Color('#cdc3a0'), colBridge = new THREE.Color('#a8783f');
+  const colSolid = new THREE.Color('#7d8896');
+  let i = 0;
+  for (let z = 0; z < MAP_H; z++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const t = grid[z][x];
+      let y = -0.25, col;
+      if (t === T_WATER) { y = -0.42; col = colWater; }
+      else if (t === T_SAND) { col = colSand; }
+      else if (t === T_PATH) { col = colPath; }
+      else if (t === T_BRIDGE) { y = -0.3; col = colBridge; }
+      else if (t === T_SOLID) { y = 0.1; col = colSolid; }
+      else { col = ((x + z) % 2 === 0) ? colGrassA : colGrassB; }
+      c.copy(col);
+      if (t === T_GRASS) c.offsetHSL(0, 0, (rng() - 0.5) * 0.035);
+      m.setPosition(x, y, z);
+      tiles.setMatrixAt(i, m);
+      tiles.setColorAt(i, c);
+      i++;
+    }
+  }
+}
+scene.add(tiles);
+
+// gently bobbing water (separate instanced mesh on top of the river bed)
+const waterCells = [];
+for (let z = 0; z < MAP_H; z++) {
+  for (let x = 0; x < MAP_W; x++) {
+    if (grid[z][x] === T_WATER) waterCells.push({ x, z });
+  }
+}
+const waterGeo = new THREE.BoxGeometry(1, 0.18, 1);
+const waterMat = new THREE.MeshLambertMaterial({ color: '#5a9be8', transparent: true, opacity: 0.9 });
+const water = new THREE.InstancedMesh(waterGeo, waterMat, waterCells.length);
+scene.add(water);
+function updateWater(t) {
+  const m = new THREE.Matrix4();
+  waterCells.forEach((p, i) => {
+    m.setPosition(p.x, -0.16 + Math.sin(t * 1.8 + p.x * 0.6 + p.z * 0.4) * 0.04, p.z);
+    water.setMatrixAt(i, m);
+  });
+  water.instanceMatrix.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- props (trees, rocks, castle)
+const props = new THREE.Group();
+scene.add(props);
+const lambert = col => new THREE.MeshLambertMaterial({ color: col });
+const matTrunk = lambert('#7a4a28'), matLeafA = lambert('#3da33d'), matLeafB = lambert('#52c452');
+const matRock = lambert('#8d96a3'), matStone = lambert('#b9c0cc'), matStoneD = lambert('#9aa3b2');
+const matRoof = lambert('#3a5fc0');
+
+function addBox(w, h, d, x, y, z, mat, shadow = true) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  props.add(mesh);
+  return mesh;
+}
+
+function addTree(x, z) {
+  grid[z][x] = T_SOLID;
+  addBox(0.3, 0.7, 0.3, x, 0.35, z, matTrunk);
+  addBox(1.15, 0.9, 1.15, x, 1.1, z, (x + z) % 2 ? matLeafA : matLeafB);
+  addBox(0.7, 0.55, 0.7, x, 1.8, z, matLeafB);
+}
+function addRock(x, z) {
+  grid[z][x] = T_SOLID;
+  addBox(0.6, 0.45, 0.6, x, 0.22, z, matRock);
+}
+
+// scatter trees & rocks on free grass
+let planted = 0;
+while (planted < 64) {
+  const x = 2 + Math.floor(rng() * (MAP_W - 4));
+  const z = 13 + Math.floor(rng() * (MAP_H - 16));
+  if (grid[z][x] !== T_GRASS) continue;
+  if (Math.abs(x - 31.5) < 2.5) continue;
+  if (Math.hypot(x - HERO_SPAWN.x, z - HERO_SPAWN.z) < 5) continue;
+  addTree(x, z);
+  planted++;
+}
+let rocks = 0;
+while (rocks < 20) {
+  const x = 2 + Math.floor(rng() * (MAP_W - 4));
+  const z = 13 + Math.floor(rng() * (MAP_H - 16));
+  if (grid[z][x] !== T_GRASS) continue;
+  if (Math.hypot(x - HERO_SPAWN.x, z - HERO_SPAWN.z) < 5) continue;
+  addRock(x, z);
+  rocks++;
+}
+
+// castle on the north side (decorative, with an open gate)
+{
+  const x0 = 23, x1 = 40, z0 = 3, z1 = 11;
+  for (let x = x0; x <= x1; x++) {
+    for (let z = z0; z <= z1; z++) {
+      const onEdge = (x === x0 || x === x1 || z === z0 || z === z1);
+      const isGate = (z === z1 && x >= 30 && x <= 33);
+      if (onEdge && !isGate) {
+        grid[z][x] = T_SOLID;
+        addBox(1, 1.6, 1, x, 0.8, z, matStone);
+        if ((x + z) % 2 === 0) addBox(0.6, 0.4, 0.6, x, 1.8, z, matStoneD);
+      }
+    }
+  }
+  // corner towers
+  for (const [tx, tz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+    addBox(1.6, 3.2, 1.6, tx, 1.6, tz, matStoneD);
+    addBox(1.9, 0.5, 1.9, tx, 3.4, tz, matStone);
+    addBox(1.0, 1.0, 1.0, tx, 4.1, tz, matRoof);
+  }
+  // keep
+  addBox(5, 2.6, 3, 31.5, 1.3, 5, matStone);
+  addBox(3.4, 1.4, 2.2, 31.5, 3.3, 5, matStoneD);
+  addBox(2.2, 1.1, 1.6, 31.5, 4.5, 5, matRoof);
+  for (let zz = 4; zz <= 6; zz++) { grid[zz][30] = T_SOLID; grid[zz][31] = T_SOLID; grid[zz][32] = T_SOLID; grid[zz][33] = T_SOLID; }
+}
+
+// drifting voxel clouds
+const clouds = [];
+const matCloud = new THREE.MeshLambertMaterial({ color: 0xffffff });
+for (let i = 0; i < 6; i++) {
+  const g = new THREE.Group();
+  addBoxTo(g, 2.4, 0.7, 1.4, 0, 0, 0);
+  addBoxTo(g, 1.4, 0.6, 1.0, 1.3, 0.3, 0.2);
+  addBoxTo(g, 1.2, 0.5, 0.9, -1.2, 0.25, -0.2);
+  g.position.set(rng() * MAP_W, 12 + rng() * 3, rng() * MAP_H);
+  scene.add(g);
+  clouds.push({ g, speed: 0.25 + rng() * 0.3 });
+}
+function addBoxTo(group, w, h, d, x, y, z) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), matCloud);
+  mesh.position.set(x, y, z);
+  group.add(mesh);
+}
+
+// ---------------------------------------------------------------- entities
+const hero = buildSprite(SPR_HERO);
+hero.position.set(HERO_SPAWN.x, 0, HERO_SPAWN.z);
+scene.add(hero);
+
+// sword on a pivot so it can swing around the hero
+const swordPivot = new THREE.Group();
+swordPivot.position.y = 0.55;
+hero.add(swordPivot);
+const sword = buildSprite(SPR_SWORD, { depth: 1 });
+sword.rotation.z = -Math.PI / 2;        // blade points along +x
+sword.position.set(0.35, 0, 0.1);
+swordPivot.add(sword);
+swordPivot.visible = false;
+
+const sage = buildSprite(SPR_SAGE);
+sage.position.set(33.5, 0, 39.5);
+scene.add(sage);
+
+const enemies = [];
+const spawnPoints = [];
+{
+  let n = 0;
+  while (n < 14) {
+    const x = 4 + Math.floor(rng() * (MAP_W - 8));
+    const z = 14 + Math.floor(rng() * (MAP_H - 18));
+    if (grid[z][x] !== T_GRASS) continue;
+    if (Math.hypot(x - HERO_SPAWN.x, z - HERO_SPAWN.z) < 9) continue;
+    spawnPoints.push({ x, z, timer: rng() * 3 });
+    n++;
+  }
+}
+
+function spawnSlime(sp) {
+  sp.timer = 0;
+  const red = Math.random() < 0.3;
+  const group = buildSprite(SPR_SLIME, red ? { recolor: { G: '#e05050', E: '#a03030' } } : {});
+  group.position.set(sp.x, 0, sp.z);
+  scene.add(group);
+  enemies.push({
+    group, sp,
+    hp: red ? 2 : 1,
+    speed: red ? 1.7 : 1.2,
+    red,
+    hopT: Math.random(),
+    hopDir: { x: 0, z: 0 },
+    kx: 0, kz: 0,
+    flash: 0,
+    t: Math.random() * 10,
+  });
+}
+
+const pickups = [];
+function dropPickup(x, z) {
+  const r = Math.random();
+  if (r < 0.35) return;
+  const isHeart = r < 0.6;
+  const group = buildSprite(isHeart ? SPR_HEART : SPR_COIN, { vox: 0.07, depth: 2 });
+  group.position.set(x, 0.25, z);
+  scene.add(group);
+  pickups.push({ group, isHeart, t: 0, life: 12 });
+}
+
+// cube-burst particles
+const particles = [];
+const partGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+function burst(x, y, z, color, count = 18, power = 3) {
+  const mat = new THREE.MeshLambertMaterial({ color });
+  for (let i = 0; i < count; i++) {
+    const mesh = new THREE.Mesh(partGeo, mat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    particles.push({
+      mesh,
+      vx: (Math.random() - 0.5) * power,
+      vy: Math.random() * power * 0.9 + 1,
+      vz: (Math.random() - 0.5) * power,
+      life: 0.55 + Math.random() * 0.35,
+    });
+  }
+}
+
+// ---------------------------------------------------------------- audio (tiny synth)
+let audio = null;
+function initAudio() {
+  if (!audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* no audio */ }
+  }
+}
+function beep(freq, dur, { type = 'square', vol = 0.12, slide = 0 } = {}) {
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t0 + dur);
+  gain.gain.setValueAtTime(vol, t0);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t0); osc.stop(t0 + dur);
+}
+const sfx = {
+  swing: () => beep(280, 0.09, { slide: 240 }),
+  hit: () => beep(160, 0.1, { slide: -80, vol: 0.15 }),
+  kill: () => beep(120, 0.3, { slide: -80, vol: 0.16 }),
+  hurt: () => beep(180, 0.28, { type: 'sawtooth', slide: -130, vol: 0.14 }),
+  coin: () => { beep(880, 0.07); setTimeout(() => beep(1318, 0.12), 70); },
+  heal: () => { beep(660, 0.08); setTimeout(() => beep(880, 0.14), 80); },
+  talk: () => beep(520, 0.05, { vol: 0.07 }),
+  fanfare: () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.22, { vol: 0.13 }), i * 140)); },
+};
+
+// ---------------------------------------------------------------- UI helpers
+const ui = {
+  hearts: document.getElementById('hearts'),
+  quest: document.getElementById('quest'),
+  coins: document.getElementById('coins'),
+  hint: document.getElementById('hint'),
+  msgbox: document.getElementById('msgbox'),
+  msgtext: document.getElementById('msgtext'),
+  title: document.getElementById('title'),
+  gameover: document.getElementById('gameover'),
+  clear: document.getElementById('clear'),
+};
+
+function renderHearts(hp) {
+  let s = '';
+  for (let i = 0; i < HERO_MAX_HP; i++) {
+    s += i < hp ? '♥' : '<span class="empty">♥</span>';
+  }
+  ui.hearts.innerHTML = s;
+}
+
+// ---------------------------------------------------------------- game state
+const state = {
+  mode: 'title',          // title | play | dialog | over | clear
+  hp: HERO_MAX_HP,
+  coins: 0,
+  kills: 0,
+  questActive: false,
+  questDone: false,
+  invuln: 0,
+  attackT: 0,             // >0 while swinging
+  attackHitDone: false,
+  walkT: 0,
+  facing: 0,              // rotation.y
+  dialog: null,           // { lines, index, onEnd }
+};
+
+renderHearts(state.hp);
+ui.coins.textContent = '💰 0';
+ui.quest.textContent = '';
+ui.hint.textContent = '';
+
+function openDialog(lines, onEnd) {
+  state.mode = 'dialog';
+  state.dialog = { lines, index: 0, onEnd };
+  ui.msgtext.textContent = lines[0];
+  ui.msgbox.style.display = 'block';
+  sfx.talk();
+}
+function advanceDialog() {
+  const d = state.dialog;
+  d.index++;
+  if (d.index >= d.lines.length) {
+    ui.msgbox.style.display = 'none';
+    state.mode = 'play';
+    state.dialog = null;
+    if (d.onEnd) d.onEnd();
+  } else {
+    ui.msgtext.textContent = d.lines[d.index];
+    sfx.talk();
+  }
+}
+
+function talkToSage() {
+  if (!state.questActive) {
+    openDialog([
+      'おお ゆうしゃよ、めざめたか。',
+      'このくにに まものが あふれておる。',
+      `スライムを ${QUEST_GOAL}ぴき たいじしてくれ!`,
+      'SPACEキーで けんを ふるうのじゃ。',
+    ], () => {
+      state.questActive = true;
+      updateQuestUI();
+    });
+  } else if (!state.questDone) {
+    openDialog([`スライムは あと ${QUEST_GOAL - state.kills}ぴき じゃ。たのんだぞ!`]);
+  } else {
+    openDialog(['ゆうしゃよ、ほんとうに ありがとう!', 'このくにに へいわが もどった。']);
+  }
+}
+
+function updateQuestUI() {
+  if (state.questDone) ui.quest.textContent = '👑 クエストクリア!';
+  else if (state.questActive) ui.quest.textContent = `🗡 スライム ${state.kills}/${QUEST_GOAL}`;
+  else ui.quest.textContent = '';
+}
+
+// ---------------------------------------------------------------- input
+const keys = {};
+addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+  const k = e.key.toLowerCase();
+
+  if (state.mode === 'title') {
+    initAudio();
+    ui.title.style.display = 'none';
+    state.mode = 'play';
+    ui.hint.textContent = 'むらの けんじゃと はなそう (Eキー)';
+    return;
+  }
+  if (state.mode === 'dialog') {
+    if (k === 'e' || k === ' ' || k === 'enter') advanceDialog();
+    return;
+  }
+  keys[k] = true;
+
+  if (state.mode === 'play') {
+    if ((k === ' ' || k === 'j') && state.attackT <= 0) {
+      state.attackT = 0.22;
+      state.attackHitDone = false;
+      swordPivot.visible = true;
+      sfx.swing();
+    }
+    if (k === 'e') {
+      const d = Math.hypot(sage.position.x - hero.position.x, sage.position.z - hero.position.z);
+      if (d < 2.0) talkToSage();
+    }
+  }
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+document.getElementById('continueBtn').addEventListener('click', () => {
+  ui.clear.style.display = 'none';
+  state.mode = 'play';
+});
+
+// ---------------------------------------------------------------- hero damage
+function hurtHero(fromX, fromZ) {
+  if (state.invuln > 0 || state.mode !== 'play') return;
+  state.hp--;
+  state.invuln = 1.2;
+  renderHearts(state.hp);
+  sfx.hurt();
+  burst(hero.position.x, 0.7, hero.position.z, '#ff5577', 10, 2);
+  // knockback away from attacker
+  const dx = hero.position.x - fromX, dz = hero.position.z - fromZ;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = hero.position.x + (dx / len) * 0.6;
+  const nz = hero.position.z + (dz / len) * 0.6;
+  if (canWalk(nx, nz, 0.3)) hero.position.set(nx, hero.position.y, nz);
+  if (state.hp <= 0) {
+    state.mode = 'over';
+    burst(hero.position.x, 0.7, hero.position.z, '#3a6fd8', 30, 4);
+    hero.visible = false;
+    setTimeout(() => { ui.gameover.style.display = 'flex'; }, 700);
+  }
+}
+
+// ---------------------------------------------------------------- main loop
+const clock = new THREE.Clock();
+
+function update(dt, t) {
+  // --- clouds & water always animate
+  updateWater(t);
+  for (const c of clouds) {
+    c.g.position.x += c.speed * dt;
+    if (c.g.position.x > MAP_W + 4) c.g.position.x = -4;
+  }
+
+  // --- particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    p.vy -= 9 * dt;
+    p.mesh.position.x += p.vx * dt;
+    p.mesh.position.y += p.vy * dt;
+    p.mesh.position.z += p.vz * dt;
+    p.mesh.rotation.x += dt * 6;
+    p.mesh.rotation.y += dt * 5;
+    if (p.mesh.position.y < 0.04) { p.mesh.position.y = 0.04; p.vy *= -0.4; p.vx *= 0.7; p.vz *= 0.7; }
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mesh.material.dispose();
+      particles.splice(i, 1);
+    }
+  }
+
+  // --- sage idle
+  sage.position.y = Math.sin(t * 1.6) * 0.015;
+  sage.rotation.y = Math.sin(t * 0.4) * 0.25 + Math.PI * 0.1;
+
+  const playing = state.mode === 'play';
+
+  // --- hero movement
+  if (playing) {
+    let mx = 0, mz = 0;
+    if (keys['w'] || keys['arrowup']) mz -= 1;
+    if (keys['s'] || keys['arrowdown']) mz += 1;
+    if (keys['a'] || keys['arrowleft']) mx -= 1;
+    if (keys['d'] || keys['arrowright']) mx += 1;
+    const moving = mx !== 0 || mz !== 0;
+    if (moving) {
+      const len = Math.hypot(mx, mz);
+      mx /= len; mz /= len;
+      const speed = 4.2;
+      const nx = hero.position.x + mx * speed * dt;
+      const nz = hero.position.z + mz * speed * dt;
+      if (canWalk(nx, hero.position.z, 0.28)) hero.position.x = nx;
+      if (canWalk(hero.position.x, nz, 0.28)) hero.position.z = nz;
+      state.facing = Math.atan2(mx, mz);
+      state.walkT += dt;
+    }
+    // smooth turn
+    let dr = state.facing - hero.rotation.y;
+    dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+    hero.rotation.y += dr * Math.min(1, dt * 18);
+    hero.position.y = moving ? Math.abs(Math.sin(state.walkT * 9)) * 0.07 : 0;
+  }
+
+  // --- attack swing
+  if (state.attackT > 0) {
+    state.attackT -= dt;
+    const k = 1 - Math.max(0, state.attackT) / 0.22;     // 0 → 1
+    swordPivot.rotation.y = THREE.MathUtils.lerp(1.5, -1.5, k);
+    if (!state.attackHitDone && k > 0.25) {
+      state.attackHitDone = true;
+      const fx = Math.sin(hero.rotation.y), fz = Math.cos(hero.rotation.y);
+      for (const e of enemies) {
+        const dx = e.group.position.x - hero.position.x;
+        const dz = e.group.position.z - hero.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 1.5) continue;
+        const dot = (dx * fx + dz * fz) / (dist || 1);
+        if (dot < 0.25) continue;
+        e.hp--;
+        e.flash = 0.15;
+        e.kx = (dx / (dist || 1)) * 6;
+        e.kz = (dz / (dist || 1)) * 6;
+        sfx.hit();
+        burst(e.group.position.x, 0.4, e.group.position.z, e.red ? '#e05050' : '#4fc94f', 8, 2);
+      }
+    }
+    if (state.attackT <= 0) swordPivot.visible = false;
+  }
+
+  // --- invulnerability blink
+  if (state.invuln > 0) {
+    state.invuln -= dt;
+    hero.userData.mesh.visible = (Math.floor(t * 14) % 2 === 0);
+    if (state.invuln <= 0) hero.userData.mesh.visible = true;
+  }
+
+  // --- enemies
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.t += dt;
+
+    if (e.flash > 0) {
+      e.flash -= dt;
+      e.group.userData.mesh.material.emissive.setHex(e.flash > 0 ? 0xffffff : 0x000000);
+    }
+
+    if (e.hp <= 0) {
+      sfx.kill();
+      burst(e.group.position.x, 0.4, e.group.position.z, e.red ? '#e05050' : '#4fc94f', 22, 3.5);
+      dropPickup(e.group.position.x, e.group.position.z);
+      scene.remove(e.group);
+      e.sp.timer = 6 + Math.random() * 4;
+      enemies.splice(i, 1);
+      if (state.questActive && !state.questDone) {
+        state.kills++;
+        updateQuestUI();
+        if (state.kills >= QUEST_GOAL) {
+          state.questDone = true;
+          updateQuestUI();
+          sfx.fanfare();
+          state.mode = 'clear';
+          setTimeout(() => { ui.clear.style.display = 'flex'; }, 600);
+        }
+      }
+      continue;
+    }
+
+    // knockback decay
+    if (Math.abs(e.kx) > 0.01 || Math.abs(e.kz) > 0.01) {
+      const nx = e.group.position.x + e.kx * dt;
+      const nz = e.group.position.z + e.kz * dt;
+      if (canWalk(nx, nz, 0.25)) e.group.position.set(nx, e.group.position.y, nz);
+      e.kx *= Math.pow(0.002, dt);
+      e.kz *= Math.pow(0.002, dt);
+    }
+
+    // hopping AI
+    e.hopT -= dt;
+    if (e.hopT <= 0) {
+      e.hopT = 0.9 + Math.random() * 0.6;
+      const dx = hero.position.x - e.group.position.x;
+      const dz = hero.position.z - e.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (playing && dist < 7) {
+        e.hopDir = { x: dx / dist, z: dz / dist };
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        e.hopDir = { x: Math.sin(a), z: Math.cos(a) };
+      }
+    }
+    const hopPhase = Math.max(0, 1 - e.hopT / 0.45);  // first 0.45s of each hop
+    const inHop = e.hopT > 0 && hopPhase > 0 && hopPhase < 1;
+    if (inHop && playing) {
+      const nx = e.group.position.x + e.hopDir.x * e.speed * dt;
+      const nz = e.group.position.z + e.hopDir.z * e.speed * dt;
+      if (canWalk(nx, nz, 0.25)) e.group.position.set(nx, e.group.position.y, nz);
+    }
+    e.group.position.y = inHop ? Math.sin(hopPhase * Math.PI) * 0.3 : 0;
+    e.group.scale.y = 1 + Math.sin(e.t * 7) * 0.06;
+
+    // touch damage
+    const hd = Math.hypot(e.group.position.x - hero.position.x, e.group.position.z - hero.position.z);
+    if (hd < 0.65) hurtHero(e.group.position.x, e.group.position.z);
+  }
+
+  // --- respawn
+  if (enemies.length < 9) {
+    for (const sp of spawnPoints) {
+      if (sp.timer > 0) {
+        sp.timer -= dt;
+        if (sp.timer <= 0 && Math.hypot(sp.x - hero.position.x, sp.z - hero.position.z) > 7) {
+          spawnSlime(sp);
+        }
+      }
+    }
+  }
+
+  // --- pickups
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i];
+    p.t += dt; p.life -= dt;
+    p.group.position.y = 0.25 + Math.sin(p.t * 4) * 0.06;
+    p.group.rotation.y += dt * 2.5;
+    const d = Math.hypot(p.group.position.x - hero.position.x, p.group.position.z - hero.position.z);
+    if (playing && d < 0.65) {
+      if (p.isHeart) {
+        state.hp = Math.min(HERO_MAX_HP, state.hp + 1);
+        renderHearts(state.hp);
+        sfx.heal();
+      } else {
+        state.coins++;
+        ui.coins.textContent = `💰 ${state.coins}`;
+        sfx.coin();
+      }
+      scene.remove(p.group);
+      pickups.splice(i, 1);
+    } else if (p.life <= 0) {
+      scene.remove(p.group);
+      pickups.splice(i, 1);
+    }
+  }
+
+  // --- hint near sage
+  if (state.mode === 'play') {
+    const d = Math.hypot(sage.position.x - hero.position.x, sage.position.z - hero.position.z);
+    if (d < 2.0) ui.hint.textContent = '[E] はなす';
+    else if (!state.questActive) ui.hint.textContent = 'むらの けんじゃと はなそう (Eキー)';
+    else ui.hint.textContent = '';
+  }
+
+  // --- camera follow
+  const target = new THREE.Vector3(hero.position.x, 0, hero.position.z);
+  const camGoal = new THREE.Vector3(target.x, 8.2, target.z + 7.6);
+  camera.position.lerp(camGoal, Math.min(1, dt * 5));
+  camera.lookAt(camera.position.x, 0.4, camera.position.z - 7.0);
+
+  // --- sun follows hero so shadows stay crisp
+  sun.position.set(hero.position.x + 10, 22, hero.position.z + 8);
+  sun.target.position.set(hero.position.x, 0, hero.position.z);
+}
+
+// initial enemies
+for (const sp of spawnPoints.slice(0, 8)) spawnSlime(sp);
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt, clock.elapsedTime);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
