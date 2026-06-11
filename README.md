@@ -1,2 +1,45 @@
-# asp-vrp-cloudbuild-check
-Temporary Cloud Build trigger validation for VRP-safe testing
+# ドットクエスト ヒーローズ (Dot Quest Heroes)
+
+3Dドット(ボクセル)風のアクションRPGです。2Dドット絵を立体に押し出したキャラクターが、
+ブロックでできた草原・川・城のある世界を冒険します。ブラウザだけで動きます。
+
+## 遊び方
+
+`index.html` をブラウザで開くだけで遊べます(Three.js とフォントを CDN から
+読み込むため、インターネット接続が必要です)。
+
+ローカルサーバーを使う場合:
+
+```bash
+python3 -m http.server 8000
+# → http://localhost:8000 を開く
+```
+
+## 操作方法
+
+| 操作 | キー |
+|------|------|
+| いどう | WASD / 矢印キー |
+| こうげき(剣) | SPACE / J |
+| はなす / メッセージ送り | E |
+
+## ゲーム内容
+
+- 村のけんじゃ(NPC)と話してクエストを受けよう
+- スライムを 10ぴき たおせばクエストクリア!
+- 赤いスライムは強い(HP2・足が速い)ので注意
+- たおした敵はハート(回復)やコインを落とすことがある
+- 川には入れない。橋を渡って北の城を目指そう
+- ハートが0になるとゲームオーバー
+
+## 技術メモ
+
+- Three.js(CDN)+ 単一HTMLファイル構成、外部アセットなし
+- キャラクターは2Dピクセルアートの定義から各ピクセルを立方体に押し出し、
+  `InstancedMesh` で描画(いわゆる「3Dドット」表現)
+- 地形は 64×64 のタイルマップを `InstancedMesh` で一括描画
+- 効果音は WebAudio のオシレーターでリアルタイム生成
+
+---
+
+(旧README: asp-vrp-cloudbuild-check — Temporary Cloud Build trigger validation for VRP-safe testing)
